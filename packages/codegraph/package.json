@@ -1,0 +1,38 @@
+{
+  "name": "@repo/codegraph",
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "description": "CodeGraph adapter over the CodeGraph SDK (call graph + blast radius).",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/sdk-codegraph.d.ts",
+      "default": "./dist/sdk-codegraph.js"
+    }
+  },
+  "scripts": {
+    "build": "node ./node_modules/typescript/bin/tsc -p tsconfig.json",
+    "typecheck": "node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev": "node ./node_modules/typescript/bin/tsc -p tsconfig.json --watch"
+  },
+  "dependencies": {
+    "@colbymchenry/codegraph": "1.6.0",
+    "@repo/core": "workspace:*",
+    "typescript-7": "npm:typescript@7.0.2"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "22.10.5",
+    "typescript": "5.7.3",
+    "vitest": "3.0.2"
+  }
+}

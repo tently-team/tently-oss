@@ -1,0 +1,27 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderFindingComment > renders a DRIFT finding with its decision citation 1`] = `
+"### Decision drift: Uses fetch() instead of the shared http client
+
+**Severity:** 🟠 High · **Confidence:** 82%
+
+This module calls \`fetch()\` directly. The team standardized on \`@repo/http\` for retries and tracing.
+
+> 📖 Violates decision \`44444444-4444-4444-4444-444444444444\`
+
+<sub>Reported by Tently</sub>"
+`;
+
+exports[`renderFindingComment > renders a REGRESSION finding with impacted symbols and no decision citation 1`] = `
+"### Regression: Renaming \`parseUser\` breaks 3 callers
+
+**Severity:** 🔴 Critical · **Confidence:** 95%
+
+The exported \`parseUser\` is renamed but callers still import the old name.
+
+**Impacted symbols:**
+- \`src/auth.ts#validateSession\`
+- \`src/api/me.ts#handler\`
+
+<sub>Reported by Tently</sub>"
+`;

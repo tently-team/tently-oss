@@ -1,0 +1,40 @@
+{
+  "name": "@repo/worker",
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Background jobs: mining, batch classification, liveness scans.",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/build-sandbox-server.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "dev": "node scripts/build-sandbox-server.mjs && tsx watch --env-file=../../.env src/main.ts",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "e2b:template": "tsx --env-file=../../.env scripts/e2b-template.ts",
+    "e2b:smoke": "tsx --env-file=../../.env scripts/e2b-smoke.ts"
+  },
+  "dependencies": {
+    "@repo/codegraph": "workspace:*",
+    "@repo/core": "workspace:*",
+    "@repo/db": "workspace:*",
+    "@repo/github": "workspace:*",
+    "@repo/llm": "workspace:*",
+    "@repo/observability": "workspace:*",
+    "@repo/reviewer": "workspace:*",
+    "@repo/reviewer-2": "workspace:*",
+    "ai": "^7.0.26",
+    "e2b": "^2.51.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "22.10.5",
+    "esbuild": "0.25.0",
+    "tsx": "4.19.2",
+    "typescript": "5.7.3",
+    "vitest": "3.0.2"
+  }
+}

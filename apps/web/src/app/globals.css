@@ -1,0 +1,252 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* next-themes toggles the `.dark` / `.light` class on <html>. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * ── Tently ──────────────────────────────────────────────────────────────────
+ * Quiet, neutral console. Near-monochrome surfaces, a single terracotta accent used
+ * sparingly, semantic colors only as small text/dots — never loud fills.
+ * Data (globs, refs, numbers) is set in mono; everything else in Inter.
+ */
+
+:root,
+.light {
+  --background: #fafafa;
+  --backdrop: #f1f1f2;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --surface-3: #ebebed;
+  --overlay: #ffffff;
+
+  --border: #e7e7e9;
+  --border-strong: #d8d8db;
+  --input: #f4f4f5;
+  --ring: #d34a2c;
+
+  --foreground: #18181b;
+  /* Text tokens meet WCAG AA (4.5:1) on background and surface: faint is still
+     real content (timestamps, hints), so it can't be decorative-light. */
+  --muted-foreground: #5f6066;
+  --faint: #717277;
+
+  --anchor: #d34a2c; /* accent — links, active states, positive (brand terracotta) */
+  --anchor-soft: #f8e3dc;
+  --drift: #b45309; /* attention */
+  --drift-soft: #f9efdd;
+  --critical: #dc2626;
+  --critical-soft: #fbe4e4;
+  --success: #16a34a; /* positive — success, agreement, resolved, ratified */
+  --success-soft: #dcfce7;
+  --info: #2563eb;
+  --info-soft: #e3ecfd;
+  --violet: #7c3aed;
+  --violet-soft: #ede6fc;
+}
+
+.dark {
+  --background: #101113;
+  --backdrop: #0b0c0d;
+  --surface: #16171a;
+  --surface-2: #1d1e22;
+  --surface-3: #242529;
+  --overlay: #17181b;
+
+  --border: #242528;
+  --border-strong: #323337;
+  --input: #1c1d20;
+  --ring: #e86a4d;
+
+  --foreground: #ededee;
+  --muted-foreground: #a2a3aa;
+  --faint: #84858c;
+
+  --anchor: #e86a4d;
+  --anchor-soft: #331810;
+  --drift: #d9a23f;
+  --drift-soft: #2d2413;
+  --critical: #e5615c;
+  --critical-soft: #321b1a;
+  --success: #4ade80;
+  --success-soft: #10251a;
+  --info: #74a5ee;
+  --info-soft: #16233a;
+  --violet: #a78bfa;
+  --violet-soft: #241d3a;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-backdrop: var(--backdrop);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-overlay: var(--overlay);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-faint: var(--faint);
+
+  --color-anchor: var(--anchor);
+  --color-anchor-soft: var(--anchor-soft);
+  --color-drift: var(--drift);
+  --color-drift-soft: var(--drift-soft);
+  --color-critical: var(--critical);
+  --color-critical-soft: var(--critical-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SF Mono", monospace;
+  --font-serif: var(--font-instrument-serif), Georgia, serif;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scrollbar-gutter: stable;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv05", "cv08";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--anchor) 24%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--ring) 65%, transparent);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  /* Radix focuses its dialog/menu/popover content containers (tabindex="-1") on
+     open — they aren't keyboard-focusable, so suppress every focus ring on them
+     (ours *and* the browser's default blue outline) instead of outlining the
+     whole modal/menu. Real controls keep the ring via the rule above. */
+  [tabindex="-1"]:focus,
+  [tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+
+  /* Tailwind v4's preflight resets buttons to `cursor: default`; restore the
+     pointer for anything interactive (native buttons, role=button menu items,
+     selects), while disabled controls keep the not-allowed cursor. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="menuitem"],
+  [role="option"],
+  label[for],
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 99px;
+    border: 3px solid var(--background);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--faint);
+  }
+}
+
+@layer utilities {
+  /* Tabular mono for data readouts: numbers, globs, refs. */
+  .readout {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+  }
+
+  @keyframes sheen {
+    to {
+      background-position: 200% 0;
+    }
+  }
+  .shimmer {
+    background: linear-gradient(
+      90deg,
+      var(--surface-2) 25%,
+      var(--surface-3) 37%,
+      var(--surface-2) 63%
+    );
+    background-size: 200% 100%;
+    animation: sheen 1.4s ease-in-out infinite;
+  }
+}
+
+/* Indeterminate progress sweep — used by the repo index-status bar for phases
+ * without a known total (cloning, deduping, finalizing). */
+@keyframes index-sweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(360%);
+  }
+}
+.animate-index-sweep {
+  animation: index-sweep 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "tently",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The institutional memory layer for codebases in the agent era.",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "dev": "turbo run dev --filter='./apps/*' --ui=tui"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "turbo": "2.3.3",
+    "typescript": "5.7.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@biomejs/biome",
+      "esbuild",
+      "protobufjs",
+      "onnxruntime-node",
+      "sharp",
+      "prisma",
+      "@prisma/engines"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tently-team/tently-oss.git"
+  }
+}

@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: tently-postgres
+    environment:
+      POSTGRES_USER: tently
+      POSTGRES_PASSWORD: tently
+      POSTGRES_DB: tently
+    ports:
+      # Host port: POSTGRES_PORT from the root .env (e.g. 5433 when 5432 is taken locally).
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - tently-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tently -d tently"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  tently-pgdata:

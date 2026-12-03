@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Tently logo — a 5-blade burst in the same visual family as Claude's
+  asterisk-style mark, but in a warmer terracotta and with slightly
+  elongated blades to evoke "compass / way-finder."
+
+  The product catches drift; the mark suggests orientation.
+
+  viewBox: 0 0 200 200
+  Recommended export: 512×512 PNG for the GitHub App avatar
+                      (GitHub serves 200×200 in the UI but 512 gives
+                      crisp downscaling).
+-->
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Tently logo">
+  <defs>
+    <!-- One blade pointing up (north). Symmetric teardrop with a
+         gentle bulge around 1/3 of the length, tapering to a rounded
+         tip. Origin at the center of the mark. -->
+    <path id="tently-blade" d="
+      M 0,0
+      C 6,-22 11,-46 9,-65
+      C 7,-78 4,-86 0,-90
+      C -4,-86 -7,-78 -9,-65
+      C -11,-46 -6,-22 0,0
+      Z
+    "/>
+  </defs>
+  <g transform="translate(100,100)" fill="#D34A2C">
+    <use href="#tently-blade"/>
+    <use href="#tently-blade" transform="rotate(72)"/>
+    <use href="#tently-blade" transform="rotate(144)"/>
+    <use href="#tently-blade" transform="rotate(216)"/>
+    <use href="#tently-blade" transform="rotate(288)"/>
+  </g>
+</svg>

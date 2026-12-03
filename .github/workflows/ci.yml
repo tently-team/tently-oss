@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Turborepo remote caching (optional). Set TURBO_TOKEN + TURBO_TEAM as repo
+  # secrets/vars to enable; absent, Turbo falls back to local caching only.
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+jobs:
+  verify:
+    name: Lint · Typecheck · Test
+    runs-on: ubuntu-latest
+
+    # Postgres 16 + pgvector for db/reviewer integration tests. Matches
+    # docker-compose.yml so local and CI run against the same image.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: tently
+          POSTGRES_PASSWORD: tently
+          POSTGRES_DB: tently
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tently -d tently"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # App connects as the restricted role; migrations use the owner role.
+      DATABASE_URL: postgres://tently_app:tently_app@localhost:5432/tently
+      DATABASE_URL_OWNER: postgres://tently:tently@localhost:5432/tently
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint (biome)
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test (unit)
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # Integration lane: apply migrations (creates the app role + RLS), then
+      # run the cross-tenant isolation acceptance test against the service DB.
+      - name: Migrate (owner role)
+        run: pnpm --filter @repo/db prisma:migrate
+
+      - name: Test (db integration — cross-tenant isolation)
+        run: pnpm --filter @repo/db test:integration
+
+      - name: Test (worker integration — pg-boss enqueue + retry)
+        run: pnpm --filter @repo/worker test:integration

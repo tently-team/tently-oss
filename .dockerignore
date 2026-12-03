@@ -1,0 +1,39 @@
+# Everything the image build never needs. Keeps the build context small and
+# stops host-only / secret files from leaking into layers.
+
+# Dependencies (reinstalled inside the image from the lockfile)
+**/node_modules
+.pnpm-store
+
+# Build outputs (rebuilt inside the image)
+**/dist
+**/.next
+**/out
+**/*.tsbuildinfo
+.turbo
+
+# Local env + secrets — inject runtime secrets, never bake them into images
+**/.env
+**/.env.*
+**/*.pem
+gha-creds-*.json
+api.env
+worker.env
+runtime.env
+
+# VCS / editor / CI
+.git
+.github
+.claude
+**/.DS_Store
+
+# Tests & fixtures are not needed at runtime
+**/coverage
+**/*.log
+
+# Docs
+**/*.md
+!**/README.md
+# These Markdown files are runtime assets, not documentation.
+!packages/llm/prompts/**
+!packages/reviewer/prompts/**

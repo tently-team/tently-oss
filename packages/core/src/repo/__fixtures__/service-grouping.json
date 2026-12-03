@@ -1,0 +1,76 @@
+{
+  "_doc": "Shared parity fixture for the path->service grouping rule. Two implementations answer 'which service owns this scope?': serviceKeyForPaths in packages/core/src/repo/services.ts (server: import routing, bundles) and the copy in apps/web/src/lib/services.ts (the dashboard tree + the service picker; apps/web deliberately depends on no @repo/* package). If they disagree, the picker and the tree disagree about where a decision lives. Both test suites read THIS file, so a divergence in either implementation fails a test instead of shipping. Add a case here, never to only one suite.",
+  "manifest": [
+    {
+      "key": "backend",
+      "label": "Backend",
+      "description": "",
+      "globs": ["apps/api/**", "apps/worker/**"]
+    },
+    { "key": "frontend", "label": "Frontend", "description": "", "globs": ["apps/web/**"] },
+    { "key": "agent", "label": "Agent", "description": "", "globs": ["packages/reviewer/**"] },
+    { "key": "shared", "label": "Shared", "description": "", "globs": ["packages/**"] }
+  ],
+  "cases": [
+    {
+      "name": "a path equal to a service glob",
+      "includePaths": ["apps/api/**"],
+      "expected": "backend"
+    },
+    {
+      "name": "containment, not string equality — a narrower path still belongs",
+      "includePaths": ["apps/api/src/routes/**"],
+      "expected": "backend"
+    },
+    {
+      "name": "a concrete file leaf inside a service",
+      "includePaths": ["apps/web/app/page.tsx"],
+      "expected": "frontend"
+    },
+    {
+      "name": "the second glob of a multi-glob service",
+      "includePaths": ["apps/worker/src/**"],
+      "expected": "backend"
+    },
+    {
+      "name": "the most specific service wins when two claim the path",
+      "includePaths": ["packages/reviewer/loop.ts"],
+      "expected": "agent"
+    },
+    {
+      "name": "the broad service still claims what the narrow one doesn't",
+      "includePaths": ["packages/core/src/**"],
+      "expected": "shared"
+    },
+    {
+      "name": "a multi-path scope homes on its broadest path",
+      "includePaths": ["apps/web/**", "apps/api/deep/file.ts"],
+      "expected": "frontend"
+    },
+    {
+      "name": "broadest-path tie breaks toward the more specific service",
+      "includePaths": ["packages/reviewer/**", "packages/core/**"],
+      "expected": "agent"
+    },
+    {
+      "name": "no include paths is repo-wide",
+      "includePaths": [],
+      "expected": null
+    },
+    {
+      "name": "a bare wildcard is repo-wide",
+      "includePaths": ["**"],
+      "expected": null
+    },
+    {
+      "name": "a repo-wide glob is ignored when a narrower one names a service",
+      "includePaths": ["**", "apps/api/src/**"],
+      "expected": "backend"
+    },
+    {
+      "name": "a path no service claims",
+      "includePaths": ["docs/adr/0001.md"],
+      "expected": null
+    }
+  ]
+}

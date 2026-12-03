@@ -1,0 +1,48 @@
+# DNS for API_DOMAIN must point to the VM's static IP; allow inbound TCP 80/443.
+# Frontend should use a sibling domain (app.example.com / api.example.com)
+# for the API's SameSite=Lax session cookie. Set WEB_ORIGIN in the API secret.
+#
+# During a deploy two containers of a service run side by side (the new one,
+# then the old one stops), so upstreams are not fixed addresses:
+# - `dynamic a` asks Docker's DNS every second, so both containers are seen and
+#   a stopped one drops out;
+# - a refused connection is retried on the other container for up to
+#   `lb_try_duration`, and `fail_duration` skips a container that just failed;
+# - upstream keep-alive is off, so every request dials. A stopping container
+#   has closed its listener, which makes the dial fail and the request retry —
+#   a reused idle connection would instead break mid-request, where only GETs
+#   may be retried.
+{
+	email {$ACME_EMAIL}
+}
+
+(rolling_upstream) {
+	lb_try_duration 10s
+	lb_try_interval 250ms
+	fail_duration 5s
+	transport http {
+		keepalive off
+	}
+}
+
+{$API_DOMAIN} {
+	reverse_proxy {
+		dynamic a api 3001 {
+			refresh 1s
+			resolvers 127.0.0.11
+		}
+		import rolling_upstream
+		# Forward index-status SSE frames immediately.
+		flush_interval -1
+	}
+}
+
+{$WEB_DOMAIN} {
+	reverse_proxy {
+		dynamic a web 3000 {
+			refresh 1s
+			resolvers 127.0.0.11
+		}
+		import rolling_upstream
+	}
+}

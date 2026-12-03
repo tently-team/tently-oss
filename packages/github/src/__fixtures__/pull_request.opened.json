@@ -1,0 +1,27 @@
+{
+  "action": "opened",
+  "number": 42,
+  "pull_request": {
+    "number": 42,
+    "state": "open",
+    "merged": false,
+    "merge_commit_sha": null,
+    "head": {
+      "ref": "feature/add-widget",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "base": {
+      "ref": "main",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "repository": {
+    "id": 987654,
+    "full_name": "acme/widgets",
+    "name": "widgets",
+    "private": true
+  },
+  "installation": {
+    "id": 555001
+  }
+}

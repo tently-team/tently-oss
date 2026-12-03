@@ -1,0 +1,465 @@
+// Prisma schema — the source of truth for table DDL in this repo.
+//
+// What Prisma CANNOT express, and therefore stays hand-written in SQL under
+// prisma/migrations/: RLS policies, ENABLE/FORCE ROW LEVEL SECURITY, the
+// `tently_app` role and its grants, the SECURITY DEFINER pre-scope lookups
+// (app_current_org_id, org_by_*, api_key_by_hash, repo_by_*), the pgvector
+// extension, the HNSW index on decisions.embedding, and the `invites` CHECK
+// constraints. Those are the tenancy backstop — see prisma/migrations/0_init and
+// packages/db/README.md. A migration that touches them is written by hand
+// (`prisma migrate dev --create-only`, then edit the SQL).
+//
+// Models are PascalCase with camelCase fields mapped onto the snake_case columns
+// the migrations created, so repository code reads like the rest of the codebase
+// and index/constraint names stay byte-identical to what is deployed.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  // NodeNext requires the `.js` extension in relative specifiers, including the
+  // ones the generated client emits for its own files.
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Tenant root. RLS: every child table filters on app_current_org_id().
+model Org {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String
+  githubLogin           String?  @unique(map: "orgs_github_login_key") @map("github_login")
+  /// The account that created the workspace. NULL = unknown.
+  createdByGithubUserId BigInt?  @map("created_by_github_user_id")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  apiKeys         ApiKey[]
+  auditEvents     AuditEvent[]
+  decisions       Decision[]
+  findingFeedback FindingFeedback[]
+  findings        Finding[]
+  invites         Invite[]
+  memberships     Membership[]
+  indexStates     RepoIndexState[]
+  llmKey          OrgLlmKey?
+  repoDefaults    OrgRepoDefaults?
+  repos           Repo[]
+  reviewRuns      ReviewRun[]
+  users           User[]
+
+  @@index([createdByGithubUserId], map: "orgs_created_by_idx")
+  @@map("orgs")
+}
+
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String   @map("org_id") @db.Uuid
+  githubUserId BigInt   @map("github_user_id")
+  githubLogin  String   @map("github_login")
+  email        String?
+  name         String?
+  company      String?
+  location     String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "users_org_id_orgs_id_fk")
+
+  @@unique([orgId, githubUserId], map: "users_org_github_user_key")
+  @@index([orgId], map: "users_org_id_idx")
+  @@map("users")
+}
+
+model Repo {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String    @map("org_id") @db.Uuid
+  /// A GitHub repo belongs to exactly one workspace — globally unique, not per-org.
+  githubRepoId         BigInt    @unique(map: "repos_github_repo_key") @map("github_repo_id")
+  fullName             String    @map("full_name")
+  defaultBranch        String    @default("main") @map("default_branch")
+  /// GitHub App installation id used to mint clone/API tokens; null for repos
+  /// predating the onboarding flow.
+  installationId       BigInt?   @map("installation_id")
+  /// How many recent merged PRs to mine on index (1–1000), remembered so a
+  /// reindex reuses the last value.
+  prMiningLimit        Int       @default(100) @map("pr_mining_limit")
+  /// PR review branch targeting: default_only | all | custom (core's
+  /// reviewBranchModeSchema); patterns hold the globs for `custom`.
+  reviewBranchMode     String    @default("default_only") @map("review_branch_mode")
+  reviewBranchPatterns String[]  @default([]) @map("review_branch_patterns")
+  /// Which PR events auto-review: on_open_and_commit | on_open | manual.
+  reviewTriggerMode    String    @default("on_open_and_commit") @map("review_trigger_mode")
+  /// How the review Check Run concludes: advisory | blocking.
+  reviewCheckMode      String    @default("advisory") @map("review_check_mode")
+  /// Auto-review dependency-update PRs (Dependabot, Renovate, …); off by default.
+  reviewDependencyPrs  Boolean   @default(false) @map("review_dependency_prs")
+  /// On: Tently reviews (per the trigger mode), mines and indexes it. Off: the
+  /// App can see it, nothing runs. Repos predating on/off are on.
+  enabled              Boolean   @default(true)
+  /// When an owner last decided the repo (onboarding, the on/off switch, Add,
+  /// Index now). NULL = only registered — by onboarding's sync or the install
+  /// webhook — and still the owner's to decide.
+  decidedAt            DateTime? @map("decided_at") @db.Timestamptz(6)
+  /// Detected service manifest (core's serviceManifestSchema): the semantic
+  /// slices of the repo the dashboard groups decisions under. Extracted at index
+  /// time, refreshed on each reindex. Defaults to an empty array until indexed.
+  services             Json      @default("[]")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org         Org              @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "repos_org_id_orgs_id_fk")
+  decisions   Decision[]
+  findings    Finding[]
+  indexStates RepoIndexState[]
+
+  @@index([orgId], map: "repos_org_id_idx")
+  @@map("repos")
+}
+
+model ApiKey {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String    @map("org_id") @db.Uuid
+  name                  String
+  prefix                String
+  /// Hash lookups are on the auth hot path and unique globally.
+  hashedKey             String    @unique(map: "api_keys_hashed_key_key") @map("hashed_key")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt            DateTime? @map("last_used_at") @db.Timestamptz(6)
+  revokedAt             DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /// Who minted the key; null on keys from before it was recorded (owner-managed).
+  /// `api_key_by_hash` only resolves a key whose creator is still a member.
+  createdByGithubUserId BigInt?   @map("created_by_github_user_id")
+  createdByLogin        String?   @map("created_by_login")
+
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "api_keys_org_id_orgs_id_fk")
+
+  @@index([orgId], map: "api_keys_org_id_idx")
+  @@map("api_keys")
+}
+
+/// Bring-your-own-key: the workspace's own model-provider API key (one per org).
+/// `encrypted_key` is AES-256-GCM ciphertext (`v1:iv:tag:ct`, see
+/// src/secret-cipher.ts) under LLM_KEY_ENCRYPTION_KEY — never plaintext. RLS
+/// (ENABLE + FORCE + tenant policy) and the tently_app grant live in the
+/// migration SQL.
+model OrgLlmKey {
+  orgId                 String   @id @map("org_id") @db.Uuid
+  /// openrouter (core's llmKeyProviderSchema).
+  provider              String   @default("openrouter")
+  encryptedKey          String   @map("encrypted_key")
+  keyLastFour           String   @map("key_last_four")
+  createdByGithubUserId BigInt   @map("created_by_github_user_id")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "org_llm_keys_org_id_orgs_id_fk")
+
+  @@map("org_llm_keys")
+}
+
+/// A workspace's defaults for new repositories (core's repoDefaultsSchema): copied
+/// onto a repo when it is registered; "apply to all" sets them on existing ones.
+/// No row = the built-in defaults. RLS + CHECKs are in the migration SQL.
+model OrgRepoDefaults {
+  orgId                String   @id @map("org_id") @db.Uuid
+  /// Whether a repo granted on GitHub later (outside the dashboard) starts on.
+  newRepoEnabled       Boolean  @default(false) @map("new_repo_enabled")
+  reviewTriggerMode    String   @default("on_open_and_commit") @map("review_trigger_mode")
+  reviewCheckMode      String   @default("advisory") @map("review_check_mode")
+  reviewBranchMode     String   @default("default_only") @map("review_branch_mode")
+  reviewBranchPatterns String[] @default([]) @map("review_branch_patterns")
+  reviewDependencyPrs  Boolean  @default(false) @map("review_dependency_prs")
+  prMiningLimit        Int      @default(100) @map("pr_mining_limit")
+  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "org_repo_defaults_org_id_orgs_id_fk")
+
+  @@map("org_repo_defaults")
+}
+
+/// Workspace membership, keyed on github_user_id so one person can belong to
+/// many workspaces without a global users table.
+model Membership {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String   @map("org_id") @db.Uuid
+  githubUserId BigInt   @map("github_user_id")
+  githubLogin  String   @map("github_login")
+  /// owner | member | viewer (core's roleSchema).
+  role         String   @default("member")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // No `map:` — default Postgres name (memberships_org_id_fkey), as created by
+  // migration 0013_workspaces.
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([orgId, githubUserId], map: "memberships_org_github_user_key")
+  @@index([githubUserId], map: "memberships_github_user_idx")
+  @@index([orgId], map: "memberships_org_id_idx")
+  @@map("memberships")
+}
+
+/// Pending/accepted invitations. CHECK constraints (invites_role_not_owner,
+/// invites_email_has_address, invites_link_bounded) live in the migration SQL —
+/// Prisma has no syntax for them.
+model Invite {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String    @map("org_id") @db.Uuid
+  /// member | viewer — never owner (enforced by invites_role_not_owner).
+  role                  String
+  /// email | link.
+  kind                  String
+  invitedEmail          String?   @map("invited_email")
+  token                 String    @unique(map: "invites_token_key")
+  invitedByGithubUserId BigInt    @map("invited_by_github_user_id")
+  /// pending | accepted | revoked | expired.
+  status                String    @default("pending")
+  maxUses               Int?      @map("max_uses")
+  usedCount             Int       @default(0) @map("used_count")
+  expiresAt             DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // No `map:` — this FK kept Postgres' default name (invites_org_id_fkey) when
+  // migration 0013_workspaces created it.
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([orgId], map: "invites_org_id_idx")
+  @@map("invites")
+}
+
+/// The decision store's core entity. `embedding` is Unsupported(): pgvector has
+/// no Prisma type, so it is written/read through $queryRaw, and its HNSW index
+/// lives in the migration SQL.
+model Decision {
+  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String @map("org_id") @db.Uuid
+  repoId      String @map("repo_id") @db.Uuid
+  title       String
+  rationale   String @default("")
+  tier        String
+  status      String
+  /// BLOCKING | ADVISORY — replaced the old `kind` taxonomy (validated in core via
+  /// decisionEnforcementSchema); caps the severity of findings citing this decision.
+  enforcement String @default("ADVISORY")
+
+  scope      Json
+  exemplars  Json @default("[]")
+  provenance Json @default("[]")
+  signals    Json
+
+  /// Denormalized globs mirroring scope.includePaths/excludePaths for fast SQL
+  /// scope filtering; kept in sync by the repository.
+  includePaths String[] @default([]) @map("include_paths")
+  excludePaths String[] @default([]) @map("exclude_paths")
+
+  embedding Unsupported("vector(1536)")?
+
+  version        Int     @default(1)
+  supersedesId   String? @map("supersedes_id") @db.Uuid
+  supersededById String? @map("superseded_by_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  org      Org       @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "decisions_org_id_orgs_id_fk")
+  repo     Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "decisions_repo_id_repos_id_fk")
+  findings Finding[]
+
+  // Declared so Prisma knows the index exists and never emits a DROP for it. The
+  // deployed index is HNSW (vector_cosine_ops, m=16, ef_construction=64), which
+  // Prisma cannot express — it lives in the migration SQL, and any change to it
+  // must be hand-written.
+  @@index([embedding], map: "decisions_embedding_idx")
+  @@index([orgId, repoId], map: "decisions_org_repo_idx")
+  @@index([repoId, status], map: "decisions_repo_status_idx")
+  @@index([repoId, updatedAt], map: "decisions_repo_updated_idx")
+  @@map("decisions")
+}
+
+/// Issues the reviewer posts on a PR.
+model Finding {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String @map("org_id") @db.Uuid
+  repoId    String @map("repo_id") @db.Uuid
+  prNumber  Int    @map("pr_number")
+  commitSha String @map("commit_sha")
+
+  /// Stable natural key within a (repo, pr, commit) review — core's
+  /// findingFingerprint. Backs the unique index that makes persistence idempotent.
+  fingerprint String
+
+  category   String
+  severity   String
+  confidence Float
+  title      String
+  body       String
+  location   Json
+  /// At least one literal code quote substantiating the finding.
+  evidence   Json   @default("[]")
+
+  /// DRIFT findings cite the decision they violate; null for regressions.
+  decisionId         String?  @map("decision_id") @db.Uuid
+  impactedSymbolUids String[] @default([]) @map("impacted_symbol_uids")
+
+  /// The GitHub review-comment id, once posted, so feedback correlates back.
+  githubCommentId String? @map("github_comment_id")
+
+  /// PR context captured at review time for the dashboard's findings views.
+  author  String?
+  prTitle String? @map("pr_title")
+
+  /// POSTED → RESOLVED | DISMISSED.
+  state String @default("POSTED")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  decision Decision?         @relation(fields: [decisionId], references: [id], onUpdate: NoAction, map: "findings_decision_id_decisions_id_fk")
+  org      Org               @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "findings_org_id_orgs_id_fk")
+  repo     Repo              @relation(fields: [repoId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "findings_repo_id_repos_id_fk")
+  feedback FindingFeedback[]
+
+  @@unique([orgId, repoId, prNumber, commitSha, fingerprint], map: "findings_natural_key_idx")
+  @@index([decisionId], map: "findings_decision_idx")
+  @@index([orgId, createdAt], map: "findings_org_created_idx")
+  @@index([orgId, repoId, prNumber], map: "findings_org_repo_pr_idx")
+  @@index([repoId, state], map: "findings_repo_state_idx")
+  @@map("findings")
+}
+
+/// One row per reviewer reaction, appended over time.
+model FindingFeedback {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  findingId String   @map("finding_id") @db.Uuid
+  /// THUMBS_UP | THUMBS_DOWN | DISMISSED | RESOLVED.
+  signal    String
+  actor     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  finding Finding @relation(fields: [findingId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "finding_feedback_finding_id_findings_id_fk")
+  org     Org     @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "finding_feedback_org_id_orgs_id_fk")
+
+  @@index([findingId], map: "finding_feedback_finding_idx")
+  @@map("finding_feedback")
+}
+
+/// Review usage ledger: one append-only row per review attempt, written when the
+/// attempt ends (core's RecordReviewRunInput). Every usage number derives from
+/// it, and its `completed` rows are what the review limit counts. `id` is the
+/// review's trace id (= its Langfuse trace), so re-recording an attempt is a no-op. Deliberately no FK to repos: usage history outlives a
+/// disconnected repo (`repo_full_name` is a snapshot). Status/key-source CHECKs,
+/// RLS and the append-only grant (no UPDATE/DELETE) live in the migration SQL.
+model ReviewRun {
+  id                 String    @id @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  repoId             String    @map("repo_id") @db.Uuid
+  githubRepoId       BigInt    @map("github_repo_id")
+  repoFullName       String    @map("repo_full_name")
+  prNumber           Int       @map("pr_number")
+  headSha            String    @map("head_sha")
+  prTitle            String?   @map("pr_title")
+  prAuthor           String?   @map("pr_author")
+  /// completed | failed | interrupted (core's reviewRunStatusSchema; CHECK in the migration SQL).
+  status             String
+  requestedAt        DateTime? @map("requested_at") @db.Timestamptz(6)
+  startedAt          DateTime  @map("started_at") @db.Timestamptz(6)
+  finishedAt         DateTime  @map("finished_at") @db.Timestamptz(6)
+  findingsCount      Int?      @map("findings_count")
+  llmCalls           Int?      @map("llm_calls")
+  inputTokens        BigInt?   @map("input_tokens")
+  outputTokens       BigInt?   @map("output_tokens")
+  cachedInputTokens  BigInt?   @map("cached_input_tokens")
+  /// The run's cost, all-in, in micro-USD at list price (NULL = not captured):
+  /// model calls and review sandbox (E2B) compute.
+  modelCostMicros    BigInt?   @map("model_cost_micros")
+  /// The part of model_cost_micros billed to the workspace's own key (BYOK).
+  /// NULL on rows recorded before it existed: then all of it when key_source is
+  /// `org`, none otherwise.
+  orgModelCostMicros BigInt?   @map("org_model_cost_micros")
+  sandboxSeconds     Int?      @map("sandbox_seconds")
+  sandboxCostMicros  BigInt?   @map("sandbox_cost_micros")
+  /// platform | org | mixed — whose key paid; NULL when no model calls ran.
+  keySource          String?   @map("key_source")
+  /// Why a failed/interrupted attempt ended (redacted). Admin console only.
+  error              String?
+
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "review_runs_org_id_orgs_id_fk")
+
+  // Every usage query is one org (optionally one repo) over a bounded time
+  // window. The trailing columns are everything the aggregates read, so they run
+  // as index-only scans (see the migration SQL and the db README's bench).
+  @@index([orgId, startedAt(sort: Desc), id, status, repoId, prNumber, requestedAt, finishedAt, modelCostMicros, sandboxCostMicros], map: "review_runs_org_started_idx")
+  // A PR's latest run (the PR views): `distinct on (repo_id, pr_number)` by
+  // started_at desc, id desc, within one workspace.
+  @@index([orgId, repoId, prNumber, startedAt(sort: Desc), id(sort: Desc)], map: "review_runs_org_repo_pr_started_idx")
+  @@map("review_runs")
+}
+
+/// "Have we indexed this repo?" gate plus the resumable PR-mining cursor. One
+/// row per (org, repo) — the composite primary key makes `ensure` idempotent.
+model RepoIndexState {
+  orgId  String @map("org_id") @db.Uuid
+  repoId String @map("repo_id") @db.Uuid
+
+  /// PENDING → INDEXING → READY | FAILED. DISCONNECTED is terminal.
+  status         String  @default("PENDING")
+  lastIndexedSha String? @map("last_indexed_sha")
+  prMiningCursor Int?    @map("pr_mining_cursor")
+  error          String?
+  /// Live phase snapshot while INDEXING ({ phase, current, total }); structured,
+  /// never repo contents.
+  progress       Json?
+
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "repo_index_state_org_id_orgs_id_fk")
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "repo_index_state_repo_id_repos_id_fk")
+
+  @@id([orgId, repoId], map: "repo_index_state_org_id_repo_id_pk")
+  @@map("repo_index_state")
+}
+
+/// Durable dedup of GitHub webhook deliveries. Deliberately NOT a tenant table:
+/// a delivery id arrives before any org scope, so no org_id and no RLS.
+model WebhookDelivery {
+  deliveryId String   @id @map("delivery_id")
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  @@map("webhook_deliveries")
+}
+
+/// The api's server-side session store (connect-pg-simple owns the DDL shape).
+/// Not tenant data; listed so migrations stay in sync with what is deployed.
+model Session {
+  sid    String   @id @db.VarChar
+  sess   Json     @db.Json
+  expire DateTime @db.Timestamp(6)
+
+  @@index([expire], map: "IDX_session_expire")
+  @@map("session")
+}
+
+/// The workspace audit log (core's audit/schema.ts): append-only — the app role
+/// may insert and read, never update or delete. Goes with its workspace.
+model AuditEvent {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  /// NULL = Tently itself (a webhook or a job), with `actorLogin` 'tently'.
+  actorGithubUserId BigInt?  @map("actor_github_user_id")
+  actorLogin        String?  @map("actor_login")
+  /// `<subject>.<verb>`, e.g. decision.approved (shape CHECKed in the SQL).
+  action            String
+  subjectType       String   @map("subject_type")
+  subjectId         String?  @map("subject_id")
+  subjectLabel      String?  @map("subject_label")
+  data              Json     @default("{}")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "audit_events_org_id_orgs_id_fk")
+
+  @@index([orgId, createdAt(sort: Desc), id(sort: Desc)], map: "audit_events_org_created_idx")
+  @@index([orgId, subjectType, subjectId, createdAt(sort: Desc)], map: "audit_events_org_subject_idx")
+  @@map("audit_events")
+}

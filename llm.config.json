@@ -1,0 +1,123 @@
+{
+  "$schema": "./packages/llm/llm-config.schema.json",
+
+  "//": [
+    "Model tuning for every LLM call in the product. Committed on purpose: these",
+    "values change what the reviewer and the miner *do*, and the benchmarks pin",
+    "their results to them — so a change here is code review, exactly like a",
+    "prompt change (CLAUDE.md §5).",
+    "",
+    "NO SECRETS. API keys stay in .env (OPENROUTER_API_KEY, LANGFUSE_*). This file",
+    "is committed and holds only tuning.",
+    "",
+    "Every value is overridable per environment by the matching env var, so a",
+    "deploy can tune without a code change — see packages/llm/README.md."
+  ],
+
+  "tiers": {
+    "classification": {
+      "//": [
+        "Single-shot structured extraction: decision mining, the mining judge,",
+        "mention-intent classification. Cheap model, one correct answer per call."
+      ],
+
+      "model": "anthropic/claude-haiku-4.5",
+
+      "temperature": 0,
+      "//temperature": [
+        "Pinned to 0. Every caller here fills a fixed zod schema, so sampling",
+        "diversity has nothing to buy — it only makes the same document yield",
+        "different decisions run to run, which lets a marginal candidate cross the",
+        "auto-accept threshold on luck and makes the mining benchmark",
+        "unreproducible. Measured: the provider default of 1.0 was in force here",
+        "until it was pinned."
+      ],
+
+      "reasoningEffort": null,
+      "//reasoningEffort": [
+        "Must stay null while this tier runs a Haiku model: Haiku 4.5 rejects the",
+        "`effort` parameter outright (it takes a thinking token budget instead).",
+        "Sending one fails every call on the tier.",
+        "",
+        "The mining judge does want thinking, and asks for it per call as a",
+        "`reasoning.max_tokens` budget (JUDGE_REASONING_MAX_TOKENS) rather than",
+        "here — a tier-wide setting would also bill thinking on the ~60 extraction",
+        "calls that share this tier and do not need it. The temperature 0 below",
+        "still applies to it: probed against OpenRouter, a reasoning budget at",
+        "temperature 0 is accepted and still returns non-zero reasoning_tokens,",
+        "unlike the direct Anthropic API which requires temperature 1 with",
+        "extended thinking."
+      ],
+
+      "contextWindow": 200000
+    },
+
+    "judge": {
+      "//": [
+        "Judgment against a rubric: the PR reviewer's plan/investigate/synthesize/",
+        "verify stages, and @tently mention answering.",
+        "",
+        "No longer the mining judge: that pass moved to `classification` with a",
+        "per-call thinking budget after it was measured at 64% of a whole index's",
+        "cost. See apps/worker/src/judge.ts."
+      ],
+
+      "model": "anthropic/claude-sonnet-5.5",
+
+      "temperature": 0,
+      "//temperature": [
+        "Pinned to 0. Judging a diff or a mined decision is assessment against a",
+        "fixed rubric, not creative work: sampling variance shows up directly as a",
+        "review that flags a finding on one run and misses it on the next.",
+        "Measured on the mining judge — the same 25 candidates at temperature 1.0",
+        "and 0 produced the same aggregate score but different individual",
+        "verdicts, and repeated runs at 0 were near-identical while 1.0 was not."
+      ],
+
+      "reasoningEffort": "medium",
+      "//reasoningEffort": [
+        "Anthropic documents `low` as appropriate only for work that is 'not",
+        "intelligence-sensitive', which review and adjudication are not. Note the",
+        "dial is not monotonic: on an under-specified rubric, raising effort",
+        "produced *more* confident misapplication of it (2 false rejects at medium",
+        "vs 0-1 at low) — the fix was the prompt, not the effort.",
+        "",
+        "Re-checked on the move to Sonnet 5.5, whose levels are recalibrated",
+        "from Sonnet 5's: on the vite#1 regression fixture, low, medium and high",
+        "all caught it in 3 steps for $0.024-0.029 (Sonnet 5 medium on the same",
+        "code: 5 steps, $0.047). Medium matches Anthropic's starting point for",
+        "multistep tool use.",
+        "",
+        "Reasoning is scoped to this tier on purpose. The mining extraction calls",
+        "run on `classification` and get none, so a 14-call index does not pay for",
+        "thinking on every source."
+      ],
+
+      "contextWindow": 200000
+    }
+  },
+
+  "promptCache": true,
+  "//promptCache": [
+    "Anthropic cache_control breakpoints via OpenRouter: the cached prefix bills",
+    "at ~0.1x input. No-op on non-Anthropic models.",
+    "",
+    "The floor matters more than the flag. Anthropic will not cache a prefix",
+    "below ~4,096 tokens on Haiku, and a prompt under it is re-sent at full price",
+    "every call — measured at `cached: 0` across a whole index run, ~49% of its",
+    "input tokens. apps/worker/src/prompts.test.ts guards the PR mining prompt",
+    "against dropping back under the floor."
+  ],
+
+  "embedding": {
+    "//": [
+      "Local by default: a small BGE model in process, no key, no network at call",
+      "time, no per-call cost. Native 384 dims are zero-padded to the 1536-wide",
+      "decisions column, which is exact for cosine similarity."
+    ],
+    "provider": "local",
+    "model": "Xenova/bge-small-en-v1.5",
+    "dimension": 1536,
+    "pricePerMillion": 0
+  }
+}

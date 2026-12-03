@@ -1,0 +1,55 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Local env files
+.env
+.env.local
+.env.*.local
+gha-creds-*.json
+api.env
+worker.env
+runtime.env
+tently.env
+
+# Testing
+coverage
+
+# Turbo
+.turbo
+
+# Vercel
+.vercel
+
+# Build outputs
+.next/
+out/
+build
+dist
+*.tsbuildinfo
+
+# Logs
+*-debug.log*
+logs
+*.log
+
+# Misc
+.DS_Store
+*.pem
+
+*.claude
+
+# Agent worktrees
+.claude/worktrees/
+
+# pnpm content-addressable store
+.pnpm-store/
+
+# Prisma Client is generated from prisma/schema.prisma (`prisma generate`, which
+# the db package's build/typecheck/test scripts run first).
+packages/db/src/generated/
+
+# Local review/bench run exports — contain repo code (CLAUDE.md §6), never commit.
+bench/runs/
+

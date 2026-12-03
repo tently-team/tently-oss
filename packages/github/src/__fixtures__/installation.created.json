@@ -1,0 +1,24 @@
+{
+  "action": "created",
+  "installation": {
+    "id": 555001,
+    "account": {
+      "login": "acme",
+      "type": "Organization"
+    }
+  },
+  "repositories": [
+    {
+      "id": 987654,
+      "name": "widgets",
+      "full_name": "acme/widgets",
+      "private": true
+    },
+    {
+      "id": 987655,
+      "name": "gadgets",
+      "full_name": "acme/gadgets",
+      "private": true
+    }
+  ]
+}

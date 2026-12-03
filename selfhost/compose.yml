@@ -1,0 +1,155 @@
+# Self-hosted Tently on one machine: Postgres (+ pgvector), the API, the worker, the
+# dashboard, and Caddy in front with automatic HTTPS.
+#
+#   cd selfhost
+#   cp .env.example .env                  # domains + database passwords (compose only)
+#   cp tently.env.example tently.env      # app settings for the api and worker
+#   docker compose up -d --build
+#
+# Guide: docs/self-hosting.md. Everything is built from this checkout. Postgres is
+# reachable only on the compose network. The api and worker connect as the
+# RLS-constrained `tently_app` role and never see the owner password: only the
+# one-shot `migrate` service does.
+name: tently
+
+x-app: &app
+  restart: unless-stopped
+  init: true
+  env_file: tently.env
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tently
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: tently
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U tently -d tently"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Applies migrations as the owner role, sets the app role's password, then exits.
+  # Runs on every `up`; with nothing pending it is a no-op.
+  migrate:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: tently-api:local
+    restart: "no"
+    working_dir: /app/packages/db
+    command: ["./node_modules/.bin/tsx", "src/migrate.ts"]
+    environment:
+      DATABASE_URL_OWNER: postgres://tently:${POSTGRES_PASSWORD}@postgres:5432/tently
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: tently-api:local
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: "3001"
+      API_TRUST_PROXY_HOPS: "1"
+      DATABASE_URL: postgres://tently_app:${APP_DB_PASSWORD}@postgres:5432/tently
+      WEB_ORIGIN: https://${WEB_DOMAIN:?Set WEB_DOMAIN}
+      GITHUB_OAUTH_CALLBACK_URL: https://${API_DOMAIN:?Set API_DOMAIN}/v1/auth/github/callback
+    stop_grace_period: 60s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  worker:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: apps/worker/Dockerfile
+    image: tently-worker:local
+    environment:
+      NODE_ENV: production
+      WORKER_HEALTH_PORT: "3002"
+      DATABASE_URL: postgres://tently_app:${APP_DB_PASSWORD}@postgres:5432/tently
+      WEB_ORIGIN: https://${WEB_DOMAIN}
+    # Must exceed the worker's drain (job timeout + 60s) + 30s, so a stop never cuts a
+    # review short (see drainMsFor in apps/worker/src/index.ts).
+    stop_grace_period: 17m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3002/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  # The dashboard needs no server-side secrets, so it gets no env_file.
+  web:
+    restart: unless-stopped
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Baked into the client bundle at build time: rebuild after changing API_DOMAIN.
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
+    image: tently-web:local
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  caddy:
+    image: caddy:2.11.7-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+      WEB_DOMAIN: ${WEB_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - web
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

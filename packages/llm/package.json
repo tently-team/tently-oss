@@ -1,0 +1,37 @@
+{
+  "name": "@repo/llm",
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Model router (via OpenRouter), prompt layouts, cost tracking hooks.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev": "tsc -p tsconfig.json --watch"
+  },
+  "dependencies": {
+    "zod": "3.25.76",
+    "@huggingface/transformers": "^4.2.0",
+    "@openrouter/ai-sdk-provider": "^3.0.0",
+    "@repo/core": "workspace:*",
+    "ai": "^7.0.26",
+    "langfuse": "3.38.4",
+    "openai": "4.104.0"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "22.10.5",
+    "typescript": "5.7.3",
+    "vitest": "3.0.2"
+  }
+}
